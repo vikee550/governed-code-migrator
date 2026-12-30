@@ -2,5 +2,8 @@
 pytest==9.2.0      # runs the unit tests that judge migrated code (Gate 2)
 pydantic==2.14.4   # validates structured data such as VerificationReport
 
-# Sprint 2 and 3 packages (LLM client, python-dotenv, langgraph) get added
-# in the sprint that first uses them.
+# Sprint 2: single-shot AI migration
+ollama==0.6.5          # talks to the local Ollama server
+python-dotenv==1.2.5   # loads settings from .env
+
+# Sprint 3 adds langgraph when it is first used.

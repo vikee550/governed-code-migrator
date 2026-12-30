@@ -1,7 +1,7 @@
 # Governed Legacy Code Modernization Agent: Master Spec
 
 Author: Vikee Kumar
-Status: Sprint 1 in progress
+Status: Sprint 2 in progress
 Inspired by: SimplifyTransformer (SimplifyAI)
 
 This is the single source of truth for the project. If the code and this document disagree, one of them has a bug. Changes to the requirements are made here first, then in the code.
@@ -77,6 +77,7 @@ governed-code-migrator/
 │   ├── judge.py             # Two-gate verifier
 │   ├── agent.py             # LLM migration step
 │   └── graph.py             # LangGraph retry loop
+├── migrated/                # Generated Python 3 code, not in Git
 ├── reports/                 # Generated JSON audit logs
 ├── main.py                  # CLI and benchmark runner
 ├── .env.example             # Template for GEMINI_API_KEY / OLLAMA_MODEL
@@ -178,3 +179,5 @@ The judge is built before the AI so that the first AI output can be measured by 
 | OD-4 | What does `analyzer.py` do when files import each other? | Stop with an error that names the files. | Decided in Step 1.3 |
 | OD-5 | Python 3.14 accepts some Python 2 syntax, and cached bytecode can hide a fix. How do verdicts stay reliable? | Run the judge only on Python 3.12, and run every check in a fresh temporary folder with the bytecode cache off. | Decided in Step 1.4 |
 | OD-6 | How does the judge know which tests belong to a file? | By name: tests for `legacy_math.py` go in a class called `TestLegacyMath`. A file with no such class is an error, not a failed migration. | Decided in Step 1.4 |
+| OD-7 | Where does migrated code go? | In `migrated/<folder name>/`, so the originals are never overwritten. Rejected code goes in a `rejected/` subfolder. | Decided in Sprint 2 |
+| OD-8 | What happens to a file when a file it imports was not approved? | It is skipped, because its tests would fail for a reason that is not its own. | Decided in Sprint 2 |

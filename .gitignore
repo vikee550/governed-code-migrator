@@ -10,5 +10,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Pipeline output: JSON audit reports are generated, not source code
+# Pipeline output: generated, not source code
 reports/*.json
+migrated/
+
+# Personal editor settings
+.vscode/
