@@ -1,30 +1,22 @@
-"""Ask an LLM to migrate Python 2.7 files to Python 3.12.
+"""Ask an LLM to migrate one Python 2.7 file to Python 3.12.
 
-Each file gets one attempt and no retries. This is the baseline that the
-self-healing loop in Sprint 3 is measured against. The agent never judges its
-own work: judge.py decides, and the agent never sees the tests (SEC-01).
-
-Usage: python -m src.agent sample_legacy_repo
+The agent never judges its own work: judge.py decides. It is never given the
+test file (SEC-01), only the judge's error report when an attempt fails.
 """
 
 import os
 import re
-import sys
-import time
-import tokenize
-from pathlib import Path
 
 import ollama
 from dotenv import load_dotenv
 
-from src.analyzer import CircularImportError, build_dependency_graph, sort_by_dependency
-from src.judge import VerificationReport, verify
-
-OUTPUT_FOLDER = Path("migrated")
-TEST_FILE_NAME = "test_legacy.py"
 LLM_TIMEOUT_SECONDS = 300
-CONTEXT_TOKENS = 8192  # must hold the prompt, the original and the new code
-MAX_SOURCE_CHARS = 10_000  # longer files could be cut off without warning
+# The model can read and write this much in one request: the original file, the
+# last attempt, the error and the new code. Text over the limit would be cut
+# off without warning, so the two limits below keep requests well under it.
+CONTEXT_TOKENS = 8192
+MAX_SOURCE_CHARS = 6_000
+MAX_ERROR_CHARS = 3_000
 
 SYSTEM_PROMPT = """\
 You migrate Python 2.7 source files to Python 3.12.
@@ -43,16 +35,41 @@ Rules:
 """
 
 
-def migrate_file(file_name: str, source_code: str) -> str:
-    """Return the LLM's Python 3.12 version of one file. It may be wrong."""
+def migrate_file(file_name: str, source_code: str, last_attempt: str = "", error: str = "") -> str:
+    """Return the LLM's Python 3.12 version of one file. It may be wrong.
+
+    For a retry, pass the rejected code and the judge's error report.
+    """
     if len(source_code) > MAX_SOURCE_CHARS:
         raise ValueError(f"{file_name} is too long: over {MAX_SOURCE_CHARS} characters")
-    prompt = f"Migrate this file, {file_name}:\n\n```python\n{source_code}\n```"
-    return extract_code(ask_llm(prompt))
+
+    request = f"Migrate this file, {file_name}:\n\n```python\n{source_code}\n```"
+    messages = [{"role": "user", "content": request}]
+    if error:
+        messages += [
+            {"role": "assistant", "content": f"```python\n{last_attempt}\n```"},
+            {"role": "user", "content": build_feedback(error)},
+        ]
+    return extract_code(ask_llm(messages))
 
 
-def ask_llm(prompt: str) -> str:
-    """Send the rules and the prompt to the LLM chosen in .env."""
+def build_feedback(error: str) -> str:
+    """Turn the judge's error report into a request for a better version."""
+    # Memory addresses and temporary folder names change on every run. Without
+    # them, the same mistake always gives the model the same text.
+    error = re.sub(r" at 0x[0-9a-f]+", "", error)
+    error = re.sub(r"/\S*/judge_\w+/", "", error)
+    return (
+        "That version was rejected. This is the error report:\n\n"
+        f"```\n{error[:MAX_ERROR_CHARS]}\n```\n\n"
+        "Find out how the original behaves differently on Python 2.7, then fix the "
+        "cause for every input. Do not write special cases for the values in the "
+        "report. Reply with the complete corrected file."
+    )
+
+
+def ask_llm(messages: list[dict[str, str]]) -> str:
+    """Send the rules and the conversation to the LLM chosen in .env."""
     load_dotenv()
     provider = os.environ.get("LLM_PROVIDER", "ollama")
     if provider != "ollama":
@@ -60,10 +77,7 @@ def ask_llm(prompt: str) -> str:
 
     response = ollama.Client(timeout=LLM_TIMEOUT_SECONDS).chat(
         model=os.environ.get("OLLAMA_MODEL", "qwen2.5-coder:7b"),
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
-        ],
+        messages=[{"role": "system", "content": SYSTEM_PROMPT}, *messages],
         # Temperature 0 makes the model pick its most likely answer each time,
         # so that runs can be compared.
         options={"temperature": 0, "num_ctx": CONTEXT_TOKENS},
@@ -78,70 +92,3 @@ def extract_code(reply: str) -> str:
     # With several, the longest is the most likely to be the complete file.
     code = max(blocks, key=len) if blocks else reply
     return code.strip() + "\n"
-
-
-def migrate_folder(folder: Path) -> dict[str, VerificationReport | None]:
-    """Migrate and judge every file in dependency order.
-
-    Approved code is saved in migrated/<folder>/ and rejected code in its
-    rejected/ subfolder. A file maps to None if it was skipped because a file
-    it imports was not approved.
-    """
-    graph = build_dependency_graph(folder)
-    output = OUTPUT_FOLDER / folder.resolve().name
-    rejected = output / "rejected"
-    rejected.mkdir(parents=True, exist_ok=True)
-
-    def remove_old_result(name: str) -> None:
-        (output / name).unlink(missing_ok=True)
-        (rejected / name).unlink(missing_ok=True)
-
-    results: dict[str, VerificationReport | None] = {}
-    approved: list[Path] = []
-    for name in sort_by_dependency(graph):
-        blockers = [d for d in graph[name] if not (results[d] and results[d].passed)]
-        if blockers:
-            print(f"{name}: SKIPPED (needs {', '.join(blockers)})")
-            remove_old_result(name)
-            results[name] = None
-            continue
-
-        with tokenize.open(folder / name) as file:
-            source_code = file.read()
-        start = time.perf_counter()
-        candidate = migrate_file(name, source_code)
-        seconds = time.perf_counter() - start
-
-        report = verify(name, candidate, source_code, folder / TEST_FILE_NAME, approved)
-        results[name] = report
-        # Only now, so that a failed LLM call never deletes an earlier result.
-        remove_old_result(name)
-        path = (output if report.passed else rejected) / name
-        path.write_text(candidate, encoding="utf-8")
-        if report.passed:
-            approved.append(path)
-
-        verdict = "APPROVED" if report.passed else f"REJECTED at {report.gate_failed}"
-        print(f"{name}: {verdict} (LLM took {seconds:.1f} s), saved to {path}")
-        if report.stderr_trace:
-            print(report.stderr_trace)
-    return results
-
-
-def main() -> int:
-    if len(sys.argv) != 2:
-        print("Usage: python -m src.agent <folder>", file=sys.stderr)
-        return 2
-    try:
-        results = migrate_folder(Path(sys.argv[1]))
-    except (CircularImportError, OSError, RuntimeError, ValueError, ollama.ResponseError) as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return 2
-
-    passed = sum(1 for report in results.values() if report and report.passed)
-    print(f"\nApproved: {passed} of {len(results)}")
-    return 0 if passed == len(results) else 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())

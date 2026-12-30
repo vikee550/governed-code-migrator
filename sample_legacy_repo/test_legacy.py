@@ -23,6 +23,13 @@ def legacy_strings():
     return legacy_strings
 
 
+@pytest.fixture
+def legacy_billing():
+    import legacy_billing
+
+    return legacy_billing
+
+
 class TestLegacyMath:
     def test_items_per_box_exact(self, legacy_math):
         assert legacy_math.items_per_box(20, 5) == 4
@@ -58,3 +65,34 @@ class TestLegacyStrings:
 
     def test_box_label(self, legacy_strings):
         assert legacy_strings.box_label("bolts", 17, 5) == "BOLTS: 3 per box"
+
+
+class TestLegacyBilling:
+    def test_round_price(self, legacy_billing):
+        assert legacy_billing.round_price(2.4) == 2
+
+    def test_round_price_half(self, legacy_billing):
+        assert legacy_billing.round_price(2.5) == 3
+
+    def test_round_price_half_refund(self, legacy_billing):
+        assert legacy_billing.round_price(-2.5) == -3
+
+    def test_split_bill(self, legacy_billing):
+        assert legacy_billing.split_bill(100, 3) == [34, 33, 33]
+
+    def test_split_bill_with_nobody(self, legacy_billing):
+        with pytest.raises(ValueError, match="need at least one person"):
+            legacy_billing.split_bill(100, 0)
+
+    def test_sort_amounts(self, legacy_billing):
+        assert legacy_billing.sort_amounts([30, 10, 20]) == [10, 20, 30]
+
+    def test_sort_amounts_with_unpaid(self, legacy_billing):
+        assert legacy_billing.sort_amounts([30, None, 10]) == [None, 10, 30]
+
+    def test_sort_invoices(self, legacy_billing):
+        ann_small = {"customer": "Ann", "total": 5}
+        ann_large = {"customer": "Ann", "total": 9}
+        bob = {"customer": "Bob", "total": 7}
+        ordered = legacy_billing.sort_invoices([bob, ann_small, ann_large])
+        assert ordered == [ann_large, ann_small, bob]

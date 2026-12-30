@@ -133,7 +133,7 @@ def run_tests(
     file_name: str, candidate_code: str, test_file: Path, dependency_files: Iterable[Path]
 ) -> VerificationReport:
     """Gate 2: run the file's tests in a fresh folder, then check SEC-01."""
-    hash_before = _sha256(test_file)
+    hash_before = file_hash(test_file)
     with tempfile.TemporaryDirectory(prefix="judge_") as folder:
         workspace = Path(folder)
         test_copy = workspace / test_file.name
@@ -143,7 +143,7 @@ def run_tests(
 
         report = _run_pytest(workspace, f"{test_file.name}::{expected_test_class(file_name)}")
 
-        if not hash_before == _sha256(test_file) == _sha256(test_copy):
+        if not hash_before == file_hash(test_file) == file_hash(test_copy):
             return _failure(Gate.SECURITY_VIOLATION, f"{test_file.name} changed during the run (SEC-01)")
     return report
 
@@ -186,7 +186,7 @@ def _failure(gate: Gate, trace: str, exit_code: int = NO_EXIT_CODE) -> Verificat
     return VerificationReport(passed=False, gate_failed=gate, exit_code=exit_code, stderr_trace=trace)
 
 
-def _sha256(path: Path) -> str:
+def file_hash(path: Path) -> str:
     """Return the file's SHA-256 hash, or "missing" if it was deleted."""
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "missing"
 

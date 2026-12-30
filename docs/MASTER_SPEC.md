@@ -1,7 +1,7 @@
 # Governed Legacy Code Modernization Agent: Master Spec
 
 Author: Vikee Kumar
-Status: Sprint 2 in progress
+Status: Sprint 3 in progress
 Inspired by: SimplifyTransformer (SimplifyAI)
 
 This is the single source of truth for the project. If the code and this document disagree, one of them has a bug. Changes to the requirements are made here first, then in the code.
@@ -77,6 +77,8 @@ governed-code-migrator/
 │   ├── judge.py             # Two-gate verifier
 │   ├── agent.py             # LLM migration step
 │   └── graph.py             # LangGraph retry loop
+├── tests/
+│   └── test_pipeline.py     # Acceptance tests TC-01 to TC-06
 ├── migrated/                # Generated Python 3 code, not in Git
 ├── reports/                 # Generated JSON audit logs
 ├── main.py                  # CLI and benchmark runner
@@ -98,12 +100,14 @@ The full record of one migration job.
 |---|---|---|
 | `job_id` | UUID | Unique ID for the job |
 | `file_path` | str | File being migrated |
-| `dependencies` | list | Files this file imports |
+| `dependencies` | list | Already migrated files that this file needs |
 | `source_code` | str | Original code; never modified |
 | `candidate_code` | str | Latest version written by the LLM |
 | `attempt_count` | int, 0 to 3 | Attempts used so far |
-| `max_retries` | int, default 3 | Maximum attempts allowed |
+| `max_retries` | int, default 3 | Maximum attempts allowed. 1 in single-shot mode, never more than 3 |
 | `verification_result` | VerificationReport | Latest verdict from the judge |
+| `test_hash` | str | SHA-256 of the test file when the job started (SEC-01) |
+| `history` | list | Every attempt, with its code and verdict |
 | `status` | enum | See below |
 
 | Status | Meaning |
@@ -112,7 +116,7 @@ The full record of one migration job.
 | `SYNTHESIZING` | LLM is writing candidate code |
 | `VERIFYING` | Judge is checking the candidate |
 | `APPROVED` | All gates passed (final) |
-| `HUMAN_REVIEW_REQUIRED` | All attempts failed (final) |
+| `HUMAN_REVIEW_REQUIRED` | All attempts failed, or the test file was changed (final) |
 
 **How attempts are counted:** `max_retries = 3` means three attempts in total, including the first. It does not mean one attempt plus three retries.
 
@@ -145,7 +149,7 @@ These rules are non-negotiable.
 
 ## 7. Acceptance tests
 
-The project is complete when all six pass.
+The project is complete when all six pass. `tests/test_pipeline.py` checks them with a scripted stand-in for the LLM (OD-9). Run it from the project folder with `python -m pytest tests`.
 
 | ID | Scenario | Expected result | Sprint |
 |---|---|---|---|
@@ -181,3 +185,7 @@ The judge is built before the AI so that the first AI output can be measured by 
 | OD-6 | How does the judge know which tests belong to a file? | By name: tests for `legacy_math.py` go in a class called `TestLegacyMath`. A file with no such class is an error, not a failed migration. | Decided in Step 1.4 |
 | OD-7 | Where does migrated code go? | In `migrated/<folder name>/`, so the originals are never overwritten. Rejected code goes in a `rejected/` subfolder. | Decided in Sprint 2 |
 | OD-8 | What happens to a file when a file it imports was not approved? | It is skipped, because its tests would fail for a reason that is not its own. | Decided in Sprint 2 |
+| OD-9 | An LLM can answer differently from one run or model to the next. How is the retry loop tested? | With a scripted stand-in that gives fixed answers, so TC-03 to TC-06 test the loop and not the model. | Decided in Sprint 3 |
+| OD-10 | Which files are used for the Sprint 4 benchmark? | New ones. The files in `sample_legacy_repo/` were used to improve the agent, so scores on them would look too good. | Decided in Sprint 3 |
+| OD-11 | What happens if the test file changes during a job? | The job goes to a human at once, with no retry, because later attempts would be judged by changed tests. `main.py` then stops the whole run. | Decided in Sprint 3 |
+| OD-12 | How are the baseline and the governed loop compared fairly? | `main.py` runs both with the same code. `--single-shot` only lowers the limit to 1 attempt. | Decided in Sprint 3 |

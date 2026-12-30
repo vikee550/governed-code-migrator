@@ -6,4 +6,5 @@ pydantic==2.14.4   # validates structured data such as VerificationReport
 ollama==0.6.5          # talks to the local Ollama server
 python-dotenv==1.2.5   # loads settings from .env
 
-# Sprint 3 adds langgraph when it is first used.
+# Sprint 3: self-healing loop
+langgraph==1.3.6       # runs the migrate, judge, retry cycle
