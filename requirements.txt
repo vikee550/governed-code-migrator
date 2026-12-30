@@ -1,0 +1,6 @@
+# Sprint 1: deterministic foundation (no AI yet)
+pytest==9.2.0      # runs the unit tests that judge migrated code (Gate 2)
+pydantic==2.14.4   # validates structured data such as VerificationReport
+
+# Sprint 2 and 3 packages (LLM client, python-dotenv, langgraph) get added
+# in the sprint that first uses them.

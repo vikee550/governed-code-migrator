@@ -1,0 +1,14 @@
+# Secrets: API keys must never reach Git history
+.env
+
+# Virtual environment: rebuilt from requirements.txt on any machine
+.venv/
+venv/
+
+# Python and pytest caches: regenerated on every run
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Pipeline output: JSON audit reports are generated, not source code
+reports/*.json

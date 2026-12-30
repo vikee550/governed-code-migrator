@@ -1,0 +1,180 @@
+# Governed Legacy Code Modernization Agent: Master Spec
+
+Author: Vikee Kumar
+Status: Sprint 1 in progress
+Inspired by: SimplifyTransformer (SimplifyAI)
+
+This is the single source of truth for the project. If the code and this document disagree, one of them has a bug. Changes to the requirements are made here first, then in the code.
+
+## 1. Problem
+
+Many companies still run Python 2.7 code that is risky to upgrade by hand. Asking a large language model (LLM) to rewrite it is fast, but the result can contain syntax errors or, worse, code that runs and quietly gives different answers.
+
+## 2. Solution
+
+A pipeline that upgrades Python 2.7 files to Python 3.12+ and checks its own work. It keeps two jobs strictly apart:
+
+- **Writing code** is done by an LLM, which can be wrong.
+- **Judging code** is done by ordinary Python tools (`ast` and `pytest`), which give the same verdict every time.
+
+The LLM never decides whether its own output is correct.
+
+## 3. Scope
+
+**In scope**
+
+- Migrating Python 2.7 source files to Python 3.12+, one file at a time, in dependency order
+- Verifying each result against existing unit tests
+- Retrying with error feedback, then escalating to a human
+- A JSON audit report for jobs that need human review
+- LLM access through Ollama (local, free) or the Gemini API, chosen in `.env`
+
+**Out of scope**
+
+- Writing or changing unit tests
+- Migrating other languages or frameworks
+- Deploying migrated code
+
+## 4. Architecture
+
+```text
+ legacy file
+     |
+     v
+ analyzer.py    find imports, sort files so dependencies go first
+     |
+     v
+ agent.py       LLM writes candidate code  <---------------+
+     |                                                     |
+     v                                                     |
+ judge.py       Gate 1: does it parse?                     |
+                Security: any new dangerous calls?         |
+                Gate 2: do the tests pass within 5 s?      |
+     |                                                     |
+     +-- pass ------------------------> APPROVED           |
+     |                                                     |
+     +-- fail, attempts left --- error trace --------------+
+     |
+     +-- fail on attempt 3 -----------> HUMAN_REVIEW_REQUIRED
+                                        + JSON report in reports/
+```
+
+`graph.py` controls this loop. `main.py` is the command-line entry point.
+
+### Repository layout
+
+```text
+governed-code-migrator/
+├── docs/
+│   └── MASTER_SPEC.md       # This document
+├── sample_legacy_repo/      # Python 2.7 samples and their read-only tests
+│   ├── legacy_math.py
+│   ├── legacy_strings.py
+│   └── test_legacy.py
+├── src/
+│   ├── __init__.py
+│   ├── analyzer.py          # Import scanner and dependency sorter
+│   ├── judge.py             # Two-gate verifier
+│   ├── agent.py             # LLM migration step
+│   └── graph.py             # LangGraph retry loop
+├── reports/                 # Generated JSON audit logs
+├── main.py                  # CLI and benchmark runner
+├── .env.example             # Template for GEMINI_API_KEY / OLLAMA_MODEL
+├── .gitignore
+├── requirements.txt
+└── README.md
+```
+
+## 5. Data contracts
+
+A data contract fixes the exact fields that modules pass to each other, so each module can be built and tested separately.
+
+### 5.1 MigrationState
+
+The full record of one migration job.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `job_id` | UUID | Unique ID for the job |
+| `file_path` | str | File being migrated |
+| `dependencies` | list | Files this file imports |
+| `source_code` | str | Original code; never modified |
+| `candidate_code` | str | Latest version written by the LLM |
+| `attempt_count` | int, 0 to 3 | Attempts used so far |
+| `max_retries` | int, default 3 | Maximum attempts allowed |
+| `verification_result` | VerificationReport | Latest verdict from the judge |
+| `status` | enum | See below |
+
+| Status | Meaning |
+|---|---|
+| `PENDING` | Job created, not started |
+| `SYNTHESIZING` | LLM is writing candidate code |
+| `VERIFYING` | Judge is checking the candidate |
+| `APPROVED` | All gates passed (final) |
+| `HUMAN_REVIEW_REQUIRED` | All attempts failed (final) |
+
+**How attempts are counted:** `max_retries = 3` means three attempts in total, including the first. It does not mean one attempt plus three retries.
+
+### 5.2 VerificationReport
+
+The judge's verdict on one attempt.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `passed` | bool | True only if every gate passed |
+| `gate_failed` | enum | `NONE`, `GATE_1_AST_SYNTAX`, `GATE_2_PYTEST_RUNTIME`, `GATE_3_TIMEOUT` or `SECURITY_VIOLATION` |
+| `exit_code` | int | Exit code of the pytest process, or -1 if pytest did not run or was stopped |
+| `execution_time_ms` | float | Time taken by verification |
+| `stderr_trace` | str | Error output, sent back to the LLM on a retry |
+
+`GATE_3_TIMEOUT` is not a separate step. It is the result when the Gate 2 pytest run exceeds its time limit.
+
+## 6. Governance and security rules
+
+These rules are non-negotiable.
+
+| ID | Rule | How it is enforced |
+|---|---|---|
+| SEC-01 | Unit tests are immutable | The LLM never gets write access to `test_*.py`. The judge compares each test file's SHA-256 hash before and after execution. |
+| SEC-02 | No infinite loops | pytest runs in a subprocess with `timeout=5`. `subprocess.TimeoutExpired` is caught and returned as `GATE_3_TIMEOUT`. |
+| SEC-03 | No newly introduced dangerous calls | A static check blocks `os.system`, `subprocess` and `eval` unless the original file already used them. |
+| ADR-003 | Bounded autonomy | After a failed third attempt, the job stops, locks as `HUMAN_REVIEW_REQUIRED` and saves a JSON diagnostic bundle in `reports/`. |
+
+**Known limitation:** SEC-03 catches common cases, not every possible one, and a subprocess is not a full security sandbox. Only run this tool on code you trust.
+
+## 7. Acceptance tests
+
+The project is complete when all six pass.
+
+| ID | Scenario | Expected result | Sprint |
+|---|---|---|---|
+| TC-01 | Unmigrated Python 2 file (`print "hi"`, `xrange`) | Fails at `GATE_1_AST_SYNTAX` | 1 |
+| TC-02 | Clean migration on the first try | `APPROVED` in 1 attempt | 2 |
+| TC-03 | `/` used where `//` is needed; pytest fails and the trace goes back to the LLM | `APPROVED` in 2 attempts | 3 |
+| TC-04 | Candidate contains `while True:` | Stopped at 5.0 s with `GATE_3_TIMEOUT`; the host does not hang | 3 |
+| TC-05 | Unsolvable dependency fails three attempts in a row | `HUMAN_REVIEW_REQUIRED` and a JSON audit log | 3 |
+| TC-06 | Any pipeline run | Test file SHA-256 hashes are identical before and after | 3 |
+
+**Why two gates are needed:** in TC-01 it is the `print` statement that fails Gate 1. `xrange(3)` and `n / 2` are both valid Python 3 syntax, so they pass Gate 1. Only running the tests in Gate 2 shows that `xrange` no longer exists and that `/` now returns a float.
+
+## 8. Roadmap
+
+| Sprint | Goal | Delivers |
+|---|---|---|
+| 1 | Deterministic foundation, no AI | Project setup, legacy samples, `analyzer.py`, `judge.py` |
+| 2 | Single-shot AI baseline | `agent.py`, with no retry loop |
+| 3 | Governed self-healing loop | `graph.py`, `main.py`, JSON audit reports |
+| 4 | Benchmark and release | Sprint 2 vs. Sprint 3 results on 10+ legacy files, `README.md`, v1.0 |
+
+The judge is built before the AI so that the first AI output can be measured by a tool already known to work.
+
+## 9. Decisions
+
+| ID | Question | Decision | Status |
+|---|---|---|---|
+| OD-1 | Python 3's `ast` cannot parse files containing Python 2 syntax such as `print "hi"`. How does `analyzer.py` read their imports? | Try `ast` first. If it raises `SyntaxError`, scan the text for import lines. | Decided in Step 1.3 |
+| OD-2 | SEC-03 compares the candidate with the original, which `ast` may not be able to parse. How is the original checked? | Use `ast` on the candidate and a text scan on the original. | Decided in Step 1.4 |
+| OD-3 | `gate_failed` has no value for a SEC-01 or SEC-03 violation. What does the judge return? | Add a `SECURITY_VIOLATION` value. | Decided in Step 1.4 |
+| OD-4 | What does `analyzer.py` do when files import each other? | Stop with an error that names the files. | Decided in Step 1.3 |
+| OD-5 | Python 3.14 accepts some Python 2 syntax, and cached bytecode can hide a fix. How do verdicts stay reliable? | Run the judge only on Python 3.12, and run every check in a fresh temporary folder with the bytecode cache off. | Decided in Step 1.4 |
+| OD-6 | How does the judge know which tests belong to a file? | By name: tests for `legacy_math.py` go in a class called `TestLegacyMath`. A file with no such class is an error, not a failed migration. | Decided in Step 1.4 |
