@@ -1,7 +1,7 @@
 # Governed Legacy Code Modernization Agent: Master Spec
 
 Author: Vikee Kumar
-Status: Sprint 4 complete
+Status: v1.0 released, v1.1 in progress
 Inspired by: SimplifyTransformer (SimplifyAI)
 
 This is the single source of truth for the project. If the code and this document disagree, one of them has a bug. Changes to the requirements are made here first, then in the code.
@@ -154,7 +154,7 @@ These rules are non-negotiable.
 | ID | Rule | How it is enforced |
 |---|---|---|
 | SEC-01 | Unit tests are immutable | The LLM never gets write access to `test_*.py`. The judge compares each test file's SHA-256 hash before and after execution. |
-| SEC-02 | No infinite loops | pytest runs in a subprocess with `timeout=5`. `subprocess.TimeoutExpired` is caught and returned as `GATE_3_TIMEOUT`. |
+| SEC-02 | No infinite loops | pytest runs in a subprocess with `timeout=5`. `subprocess.TimeoutExpired` is caught, and the tests are run once more with the same limit (OD-15). A second timeout is returned as `GATE_3_TIMEOUT`. |
 | SEC-03 | No newly introduced dangerous calls | A static check blocks `os.system`, `subprocess` and `eval` unless the original file already used them. |
 | ADR-003 | Bounded autonomy | After a failed third attempt, the job stops, locks as `HUMAN_REVIEW_REQUIRED` and saves a JSON diagnostic bundle in `reports/`. |
 
@@ -169,7 +169,7 @@ The project is complete when all six pass. `tests/test_pipeline.py` checks them 
 | TC-01 | Unmigrated Python 2 file (`print "hi"`, `xrange`) | Fails at `GATE_1_AST_SYNTAX` | 1 |
 | TC-02 | Clean migration on the first try | `APPROVED` in 1 attempt | 2 |
 | TC-03 | `/` used where `//` is needed; pytest fails and the trace goes back to the LLM | `APPROVED` in 2 attempts | 3 |
-| TC-04 | Candidate contains `while True:` | Stopped at 5.0 s with `GATE_3_TIMEOUT`; the host does not hang | 3 |
+| TC-04 | Candidate contains `while True:` | Stopped at 5.0 s, run once more and stopped again, then `GATE_3_TIMEOUT`; the host does not hang | 3 |
 | TC-05 | Unsolvable dependency fails three attempts in a row | `HUMAN_REVIEW_REQUIRED` and a JSON audit log | 3 |
 | TC-06 | Any pipeline run | Test file SHA-256 hashes are identical before and after | 3 |
 
@@ -204,3 +204,4 @@ The judge is built before the AI so that the first AI output can be measured by 
 | OD-12 | How are the baseline and the governed loop compared fairly? | `main.py` runs both with the same code. `--single-shot` only lowers the limit to 1 attempt. | Decided in Sprint 3 |
 | OD-13 | How is the benchmark kept honest? | All files and tests in `benchmark_repo/` are finished before the model sees any of them. After the first run, the files, tests, prompt and judge are not changed to improve the score. The score is the number of approved files out of all files, and a skipped file counts as not approved. | Decided in Sprint 4 |
 | OD-14 | Does v1.0 support Gemini, as section 3 says? | No. Only Ollama is built. With `LLM_PROVIDER=gemini`, the agent stops with an error that says so. | Open: to be built after v1.0 |
+| OD-15 | A slow or busy computer can make correct code miss the 5-second limit. How is that told apart from an endless loop? | After a timeout, the judge runs the tests once more in a fresh folder. Both runs count as one attempt. If the computer stays busy, the second run can time out too. No benchmark file timed out, so the scores are not affected (OD-13). | Decided for v1.1 |

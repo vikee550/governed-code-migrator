@@ -3,7 +3,8 @@
 The checks run in this order and stop at the first failure:
   1. Gate 1: the code parses as Python 3.12.
   2. SEC-03: it adds no dangerous call that the original did not have.
-  3. Gate 2: its tests pass within 5 seconds (SEC-02).
+  3. Gate 2: its tests pass within 5 seconds (SEC-02), with a second try after a
+     timeout.
   4. SEC-01: the test file is unchanged after the run.
 
 Usage: python -m src.judge <candidate.py> [folder with the original and tests]
@@ -132,7 +133,19 @@ def _dangerous_calls_in_text(source_code: str) -> set[str]:
 def run_tests(
     file_name: str, candidate_code: str, test_file: Path, dependency_files: Iterable[Path]
 ) -> VerificationReport:
-    """Gate 2: run the file's tests in a fresh folder, then check SEC-01."""
+    """Gate 2: run the file's tests, and once more if they time out (OD-15)."""
+    dependency_files = tuple(dependency_files)  # may be needed twice
+    report = _run_in_fresh_folder(file_name, candidate_code, test_file, dependency_files)
+    if report.gate_failed == Gate.GATE_3_TIMEOUT:
+        # Correct code can be too slow once, when the computer is busy.
+        report = _run_in_fresh_folder(file_name, candidate_code, test_file, dependency_files)
+    return report
+
+
+def _run_in_fresh_folder(
+    file_name: str, candidate_code: str, test_file: Path, dependency_files: Iterable[Path]
+) -> VerificationReport:
+    """Copy the files to a temporary folder, run the tests, then check SEC-01."""
     hash_before = file_hash(test_file)
     with tempfile.TemporaryDirectory(prefix="judge_") as folder:
         workspace = Path(folder)
@@ -163,7 +176,7 @@ def _run_pytest(workspace: Path, target: str) -> VerificationReport:
             timeout=TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
-        trace = f"Stopped after {TIMEOUT_SECONDS} seconds. Is there an infinite loop?"
+        trace = f"Stopped after {TIMEOUT_SECONDS} seconds, twice in a row. Is there an infinite loop?"
         return _failure(Gate.GATE_3_TIMEOUT, trace)
 
     output = (result.stdout + result.stderr).strip()

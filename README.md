@@ -37,7 +37,7 @@ A file is skipped, and counted as not approved, when a file it imports was not a
 
 ### How far to trust these numbers
 
-- The benchmark files and tests were finished before the LLM saw them. The files, tests, prompt and judge were not changed afterwards.
+- The benchmark files and tests were finished before the LLM saw them. The files, tests and prompt were not changed afterwards. The judge changed once, in v1.1: it now runs the tests again after a timeout. No benchmark file timed out, so this does not affect the results.
 - It is a small benchmark: 10 short files written for this project, one model and one run per mode. The difference between 1 and 3 approved files is only an indication.
 - The files deliberately contain many Python 2 features, so they may be harder than typical code of the same length.
 - Approved means that the tests passed. Behavior that no test covers can still be wrong.
@@ -53,7 +53,7 @@ A file is skipped, and counted as not approved, when a file it imports was not a
 | Safety rule | What it means |
 |---|---|
 | Tests are read-only | The LLM never sees the test file. If the file changes during a run, the run stops. |
-| No endless loops | Tests are stopped after 5 seconds. |
+| No endless loops | Tests are stopped after 5 seconds, and run once more in case the computer was busy. |
 | No new dangerous calls | Code that adds `os.system`, `subprocess` or `eval` is rejected. |
 | Limited attempts | Three attempts at most, then a person decides. |
 

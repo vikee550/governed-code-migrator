@@ -91,12 +91,27 @@ def test_tc03_recovers_from_wrong_division_in_two_attempts(legacy_file):
     assert "assert 3.4 == 3" in llm.calls[1]["error"]
 
 
-def test_tc04_infinite_loop_is_stopped_after_5_seconds(legacy_file):
+def test_tc04_infinite_loop_is_stopped_after_5_seconds_twice(legacy_file):
     state = run_migration(legacy_file, write_code=ScriptedLLM(INFINITE_LOOP, GOOD))
     first = state["history"][0]
     assert first["gate_failed"] == Gate.GATE_3_TIMEOUT
-    assert 5_000 <= first["execution_time_ms"] < 7_000
+    assert 10_000 <= first["execution_time_ms"] < 14_000
     assert state["status"] == Status.APPROVED
+
+
+def test_code_that_is_too_slow_only_once_is_approved_in_one_attempt(legacy_file, tmp_path):
+    marker = tmp_path / "ran_before"
+    slow_once = GOOD + f"""
+import pathlib, time
+if not pathlib.Path({str(marker)!r}).exists():
+    pathlib.Path({str(marker)!r}).touch()
+    time.sleep(60)
+"""
+    state = run_migration(legacy_file, write_code=ScriptedLLM(slow_once))
+    assert marker.exists()
+    assert state["status"] == Status.APPROVED
+    assert state["attempt_count"] == 1
+    assert state["history"][0]["execution_time_ms"] >= 5_000
 
 
 def test_tc05_three_failures_go_to_a_human_with_a_report(legacy_file):
