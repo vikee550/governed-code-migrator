@@ -1,7 +1,7 @@
 # Governed Legacy Code Modernization Agent: Master Spec
 
 Author: Vikee Kumar
-Status: Sprint 3 complete
+Status: Sprint 4 complete
 Inspired by: SimplifyTransformer (SimplifyAI)
 
 This is the single source of truth for the project. If the code and this document disagree, one of them has a bug. Changes to the requirements are made here first, then in the code.
@@ -70,6 +70,19 @@ governed-code-migrator/
 ├── sample_legacy_repo/      # Python 2.7 samples and their read-only tests
 │   ├── legacy_math.py
 │   ├── legacy_strings.py
+│   ├── legacy_billing.py
+│   └── test_legacy.py
+├── benchmark_repo/          # New Python 2.7 files for the Sprint 4 benchmark, and their tests
+│   ├── stock_levels.py
+│   ├── reorder_report.py
+│   ├── price_list.py
+│   ├── packing_queue.py
+│   ├── shift_rota.py
+│   ├── customer_codes.py
+│   ├── settings_file.py
+│   ├── web_links.py
+│   ├── invoices.py
+│   ├── stock_history.py
 │   └── test_legacy.py
 ├── src/
 │   ├── __init__.py
@@ -189,3 +202,5 @@ The judge is built before the AI so that the first AI output can be measured by 
 | OD-10 | Which files are used for the Sprint 4 benchmark? | New ones. The files in `sample_legacy_repo/` were used to improve the agent, so scores on them would look too good. | Decided in Sprint 3 |
 | OD-11 | What happens if the test file changes during a job? | The job goes to a human at once, with no retry, because later attempts would be judged by changed tests. `main.py` then stops the whole run. | Decided in Sprint 3 |
 | OD-12 | How are the baseline and the governed loop compared fairly? | `main.py` runs both with the same code. `--single-shot` only lowers the limit to 1 attempt. | Decided in Sprint 3 |
+| OD-13 | How is the benchmark kept honest? | All files and tests in `benchmark_repo/` are finished before the model sees any of them. After the first run, the files, tests, prompt and judge are not changed to improve the score. The score is the number of approved files out of all files, and a skipped file counts as not approved. | Decided in Sprint 4 |
+| OD-14 | Does v1.0 support Gemini, as section 3 says? | No. Only Ollama is built. With `LLM_PROVIDER=gemini`, the agent stops with an error that says so. | Open: to be built after v1.0 |
