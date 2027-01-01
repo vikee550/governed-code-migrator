@@ -76,6 +76,7 @@ If Ollama is not running, start it in a second terminal with `ollama serve`.
 ## Usage
 
 ```bash
+python main.py my_old_code                        # small demo: one easy file
 python main.py sample_legacy_repo                 # up to 3 attempts per file
 python main.py sample_legacy_repo --single-shot   # 1 attempt per file
 ```
@@ -102,7 +103,7 @@ Name the `tests` folder as shown. Plain `pytest` also collects the tests of the 
 
 ## Limits
 
-- Only Ollama works so far. Gemini has settings in `.env.example` but is not supported yet.
+- It works with Ollama only. Your code stays on your computer.
 - All files must be in one folder. Subfolders are not read.
 - Files must be short: up to 6,000 characters.
 

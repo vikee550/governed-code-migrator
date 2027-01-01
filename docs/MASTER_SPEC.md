@@ -1,7 +1,7 @@
 # Governed Legacy Code Modernization Agent: Master Spec
 
 Author: Vikee Kumar
-Status: v1.0 released, v1.1 in progress
+Status: v1.1 released
 Inspired by: SimplifyTransformer (SimplifyAI)
 
 This is the single source of truth for the project. If the code and this document disagree, one of them has a bug. Changes to the requirements are made here first, then in the code.
@@ -27,10 +27,11 @@ The LLM never decides whether its own output is correct.
 - Verifying each result against existing unit tests
 - Retrying with error feedback, then escalating to a human
 - A JSON audit report for jobs that need human review
-- LLM access through Ollama (local, free) or the Gemini API, chosen in `.env`
+- LLM access through Ollama (local, free), with the model chosen in `.env`
 
 **Out of scope**
 
+- LLMs that run on someone else's servers, such as Gemini (OD-14)
 - Writing or changing unit tests
 - Migrating other languages or frameworks
 - Deploying migrated code
@@ -84,6 +85,9 @@ governed-code-migrator/
 │   ├── invoices.py
 │   ├── stock_history.py
 │   └── test_legacy.py
+├── my_old_code/             # Small demo: one easy file and its tests
+│   ├── shop.py
+│   └── test_legacy.py
 ├── src/
 │   ├── __init__.py
 │   ├── analyzer.py          # Import scanner and dependency sorter
@@ -95,7 +99,7 @@ governed-code-migrator/
 ├── migrated/                # Generated Python 3 code, not in Git
 ├── reports/                 # Generated JSON audit logs
 ├── main.py                  # CLI and benchmark runner
-├── .env.example             # Template for GEMINI_API_KEY / OLLAMA_MODEL
+├── .env.example             # Template for LLM_PROVIDER / OLLAMA_MODEL
 ├── .gitignore
 ├── requirements.txt
 └── README.md
@@ -203,5 +207,5 @@ The judge is built before the AI so that the first AI output can be measured by 
 | OD-11 | What happens if the test file changes during a job? | The job goes to a human at once, with no retry, because later attempts would be judged by changed tests. `main.py` then stops the whole run. | Decided in Sprint 3 |
 | OD-12 | How are the baseline and the governed loop compared fairly? | `main.py` runs both with the same code. `--single-shot` only lowers the limit to 1 attempt. | Decided in Sprint 3 |
 | OD-13 | How is the benchmark kept honest? | All files and tests in `benchmark_repo/` are finished before the model sees any of them. After the first run, the files, tests, prompt and judge are not changed to improve the score. The score is the number of approved files out of all files, and a skipped file counts as not approved. | Decided in Sprint 4 |
-| OD-14 | Does v1.0 support Gemini, as section 3 says? | No. Only Ollama is built. With `LLM_PROVIDER=gemini`, the agent stops with an error that says so. | Open: to be built after v1.0 |
+| OD-14 | Is Gemini supported, as first planned? | No, and it will not be built. The project uses Ollama only, so the code being migrated stays on the user's computer. Any other `LLM_PROVIDER` stops with an error. | Decided for v1.1 |
 | OD-15 | A slow or busy computer can make correct code miss the 5-second limit. How is that told apart from an endless loop? | After a timeout, the judge runs the tests once more in a fresh folder. Both runs count as one attempt. If the computer stays busy, the second run can time out too. No benchmark file timed out, so the scores are not affected (OD-13). | Decided for v1.1 |
