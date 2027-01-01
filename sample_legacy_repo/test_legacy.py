@@ -96,3 +96,10 @@ class TestLegacyBilling:
         bob = {"customer": "Bob", "total": 7}
         ordered = legacy_billing.sort_invoices([bob, ann_small, ann_large])
         assert ordered == [ann_large, ann_small, bob]
+
+    def test_sort_invoices_with_unpaid(self, legacy_billing):
+        ann_unpaid = {"customer": "Ann", "total": None}
+        ann_paid = {"customer": "Ann", "total": 5}
+        bob = {"customer": "Bob", "total": 7}
+        ordered = legacy_billing.sort_invoices([bob, ann_unpaid, ann_paid])
+        assert ordered == [ann_paid, ann_unpaid, bob]
